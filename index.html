@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NBA MyCareer V6.5</title>
+
+<style>
+body {
+  background:#0a0a0a;
+  color:#f2f2f2;
+  font-family: system-ui;
+  margin:0;
+  padding:14px;
+}
+h1 { text-align:center; color:#f5c518; }
+.card {
+  background:#151515;
+  border-radius:14px;
+  padding:14px;
+  margin-bottom:12px;
+}
+.stat { font-size:13px; opacity:.9; }
+.feed { font-size:13px; opacity:.85; border-left:3px solid #333; padding-left:8px; margin-top:6px; }
+button {
+  width:100%;
+  padding:14px;
+  margin-top:8px;
+  font-size:16px;
+  border-radius:12px;
+  border:none;
+  background:#222;
+  color:white;
+}
+button:active { background:#333; }
+.bad { color:#ff5c5c; }
+.good { color:#4cff7a; }
+.small { font-size:12px; opacity:.75; }
+</style>
+</head>
+
+<body>
+
+<h1>NBA MyCareer</h1>
+
+<div class="card" id="stats"></div>
+<div class="card" id="story"></div>
+<div class="card" id="feed"></div>
+<div id="choices"></div>
+
+<script>
+/* ================== GLOBAL DATA ================== */
+
+const teams = ["Lakers","Celtics","Warriors","Bucks","Heat","Knicks","Suns","Nuggets"];
+const coaches = [
+  {name:"Hardass", trustGain:1.3, dramaTolerance:0.5},
+  {name:"Player Coach", trustGain:1.0, dramaTolerance:1.2},
+  {name:"Developer", trustGain:1.5, dramaTolerance:0.8}
+];
+const rivalNames = ["Jaylen Cross","Marcus Velez","Darius King","Evan Holt"];
+const difficulty = "Sim"; // stub
+let feed = [];
+
+/* ================== CAREER SAVE ================== */
+
+let careers = JSON.parse(localStorage.getItem("CAREERS_V6_5")) || [];
+let p = null;
+
+/* ================== UTIL ================== */
+
+function save() {
+  localStorage.setItem("CAREERS_V6_5", JSON.stringify(careers));
+}
+
+function pushFeed(text) {
+  feed.unshift(text);
+  if (feed.length > 6) feed.pop();
+}
+
+/* ================== UI ================== */
+
+function render() {
+  if (!p) return;
+  document.getElementById("stats").innerHTML = `
+    <div class="stat">Season ${p.season} | Age ${p.age}</div>
+    <div class="stat">${p.team || p.college} | ${p.position}</div>
+    <div class="stat">OVR ${p.ovr.toFixed(1)} | MIN ${p.minutes}</div>
+    <div class="stat">Trust ${p.trust} | Chem ${p.chemistry}</div>
+    <div class="stat">Pop ${p.popularity} | Drama ${p.drama}</div>
+    <div class="stat">Role: ${p.role} | Coach: ${p.coach.name}</div>
+    <div class="stat small">Legacy: ${p.legacyScore} | GOAT Tier: ${p.goatTier}</div>
+  `;
+  document.getElementById("feed").innerHTML =
+    "<b>League Feed</b>" + feed.map(f=>`<div class="feed">${f}</div>`).join("");
+  save();
+}
+
+function show(text, options) {
+  document.getElementById("story").innerHTML = text;
+  let c = document.getElementById("choices");
+  c.innerHTML = "";
+  options.forEach(o => {
+    let b = document.createElement("button");
+    b.innerText = o.text;
+    b.onclick = o.action;
+    c.appendChild(b);
+  });
+  render();
+}
+
+/* ================== CAREER MENU ================== */
+
+function careerMenu() {
+  show(
+    "<b>Select Career</b>",
+    careers.map((c,i)=>({
+      text: `${c.name} (${c.stage})`,
+      action: ()=>{ p = c; nextWeek(); }
+    })).concat([
+      {text:"➕ New Career", action:newCareer}
+    ])
+  );
+}
+
+/* ================== NEW CAREER ================== */
+
+function newCareer() {
+  p = {
+    name: "Player " + (careers.length + 1),
+    stage: "College",
+    season: 1,
+    age: 18,
+    position: "SG",
+    college: "Blue Blood",
+    team: "",
+    coach: coaches[Math.floor(Math.random()*coaches.length)],
+    ovr: 65,
+    minutes: 26,
+    usage: 0.22,
+    efficiency: 0.44,
+    trust: 40,
+    chemistry: 50,
+    popularity: 10,
+    drama: 0,
+    role: "Starter",
+    rival: null,
+    rivalLevel: 0,
+    playoffFailures: 0,
+    legacyScore: 0,
+    goatTier: "None",
+    tags: [],
+    weeks: 0,
+    retired: false
+  };
+  careers.push(p);
+  feed = [];
+  pushFeed("🎓 College career begins.");
+  collegeWeek();
+}
+
+/* ================== STAT ENGINE ================== */
+
+function simulateGame(context=1) {
+  let touches = p.minutes * p.usage * (p.trust/50);
+  let pts = Math.round(touches * p.efficiency * context);
+  p.ovr += (pts / 100);
+  if (pts > 25) p.popularity += 2;
+  if (pts < 5) p.trust -= 1;
+}
+
+/* ================== COLLEGE ================== */
+
+function collegeWeek() {
+  simulateGame();
+  p.weeks++;
+  show(
+    "College game played.",
+    [
+      {text:"Stay another year", action:()=>{p.season++; collegeWeek();}},
+      {text:"Declare for Draft", action:enterDraft}
+    ]
+  );
+}
+
+/* ================== DRAFT ================== */
+
+function enterDraft() {
+  p.stage = "NBA";
+  p.team = teams[Math.floor(Math.random()*teams.length)];
+  p.minutes = 8;
+  p.role = "Bench";
+  p.season = 1;
+  pushFeed(`📝 Drafted by ${p.team}.`);
+  nbaWeek();
+}
+
+/* ================== NBA WEEK ================== */
+
+function nbaWeek() {
+  if (p.retired) return retirement();
+
+  p.weeks++;
+  simulateGame();
+
+  if (!p.rival && Math.random()<0.2) {
+    p.rival = rivalNames[Math.floor(Math.random()*rivalNames.length)];
+    pushFeed(`🔥 Rivalry begins with ${p.rival}`);
+  }
+
+  show(
+    `Week ${p.weeks}: NBA Game`,
+    [
+      {text:"Play within role", action:()=>gameChoice("team")},
+      {text:"Increase usage", action:()=>gameChoice("selfish")},
+      {text:"Talk to media", action:mediaChoice}
+    ]
+  );
+}
+
+function gameChoice(type) {
+  if (type==="team") {
+    p.trust += 3 * p.coach.trustGain;
+    p.chemistry += 2;
+    p.tags.push("team_first");
+  } else {
+    p.popularity += 3;
+    p.drama += 2;
+    p.trust -= 2;
+    p.tags.push("selfish");
+    if (p.rival) p.rivalLevel++;
+  }
+
+  if (p.trust > 60) { p.minutes++; p.role="Rotation"; }
+  if (p.trust > 75) p.role="Starter";
+
+  postGame();
+}
+
+function mediaChoice() {
+  p.popularity += 4;
+  p.drama += 1;
+  pushFeed("🗞️ Media buzz increases.");
+  postGame();
+}
+
+function postGame() {
+  show(
+    "Off-court decision:",
+    [
+      {text:"Train", action:()=>{p.ovr+=0.5; nextWeek();}},
+      {text:"Rest", action:()=>{p.trust+=1; nextWeek();}},
+      {text:"Party", action:()=>{p.drama+=3; p.trust-=3; nextWeek();}}
+    ]
+  );
+}
+
+/* ================== PROGRESSION ================== */
+
+function nextWeek() {
+  if (p.stage==="College") return collegeWeek();
+  if (p.weeks >= 20) return seasonEnd();
+  nbaWeek();
+}
+
+/* ================== SEASON END ================== */
+
+function seasonEnd() {
+  let summary = "Season complete.";
+  if (p.trust > 70) { summary="⭐ Breakout season."; p.legacyScore+=15; }
+  if (p.drama > 12) { summary="🧨 Drama-filled year."; p.tags.push("locker_room_problem"); }
+  if (Math.random()<0.2) {
+    p.playoffFailures++;
+    pushFeed("❌ Playoff elimination remembered.");
+  }
+
+  p.goatTier =
+    p.legacyScore > 80 ? "GOAT" :
+    p.legacyScore > 50 ? "Legend" :
+    p.legacyScore > 25 ? "Star" : "Role Player";
+
+  show(
+    summary,
+    [
+      {text:"Next Season", action:()=>{p.season++; p.age++; p.weeks=0; nextWeek();}},
+      {text:"Retire", action:()=>{p.retired=true; retirement();}}
+    ]
+  );
+}
+
+/* ================== RETIREMENT ================== */
+
+function retirement() {
+  show(
+    `<b>Career Over</b><br>
+     Role: ${p.goatTier}<br>
+     Legacy Score: ${p.legacyScore}<br>
+     Rival: ${p.rival || "None"}<br>
+     Playoff Failures: ${p.playoffFailures}`,
+    [
+      {text:"Back to Career Menu", action:careerMenu}
+    ]
+  );
+}
+
+/* ================== START ================== */
+
+careerMenu();
+</script>
+
+</body>
+</html>
